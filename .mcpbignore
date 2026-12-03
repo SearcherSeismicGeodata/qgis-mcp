@@ -1,0 +1,13 @@
+.git/
+.github/
+.claude/
+tests/
+docs/
+dist/
+qgis_mcp_plugin/
+install.py
+.mcp.json
+.flake8
+AGENTS.md
+CONTRIBUTING.md
+*.mcpb
