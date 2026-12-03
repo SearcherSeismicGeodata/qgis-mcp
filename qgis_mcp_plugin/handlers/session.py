@@ -250,6 +250,8 @@ class SessionHandlers:
                 f"The oldest commands were dropped: only {self.MAX_JOURNAL} are kept."
             )
         if path:
+            if ".." in path:
+                raise Exception("Invalid file path")
             with open(path, "w", encoding="utf-8") as fh:
                 fh.write(script)
             response["path"] = path
