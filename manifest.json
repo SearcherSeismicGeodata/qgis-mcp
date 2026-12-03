@@ -1,0 +1,25 @@
+{
+  "manifest_version": "0.4",
+  "name": "searcher-qgis-mcp",
+  "display_name": "QGIS (Searcher approved)",
+  "version": "1.0.0",
+  "description": "QGIS MCP",
+  "author": {
+    "name": "ajambu"
+  },
+  "server": {
+    "type": "uv",
+    "entry_point": "src/qgis_mcp/server.py",
+    "mcp_config": {
+      "command": "uv",
+      "args": [
+        "run",
+        "--directory",
+        "${__dirname}",
+        "--frozen",
+        "qgis-mcp-server"
+      ]
+    }
+  },
+  "license": "MIT"
+}
