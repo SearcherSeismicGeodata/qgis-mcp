@@ -1,0 +1,115 @@
+# Builds the Claude desktop extension (.mcpb) and the matching QGIS plugin zip
+# whenever a version tag (e.g. v1.1.0) is pushed, and attaches both to a GitHub release.
+#
+# Place this file at: .github/workflows/package-mcpb.yml
+# Requires manifest.json and .mcpbignore in the repo root.
+
+name: Package Claude extension
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to build (e.g. 1.1.0). Builds an artifact only, no release."
+        required: true
+
+permissions:
+  contents: write   # needed to create the release and upload files
+
+env:
+  # Pin the mcpb CLI so builds are reproducible. Change deliberately when upgrading.
+  MCPB_VERSION: "latest"
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      - name: Work out version
+        id: ver
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            VERSION="${{ github.event.inputs.version }}"
+          else
+            VERSION="${GITHUB_REF_NAME#v}"
+          fi
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Version '$VERSION' is not in the form 1.2.3"
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Building version $VERSION"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v6
+
+      - name: Check uv.lock matches pyproject.toml
+        # Fails if someone changed dependencies without updating the lockfile,
+        # so the extension always ships the exact versions Aikido scanned.
+        run: uv lock --check
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "lts/*"
+
+      - name: Install mcpb CLI
+        run: npm install -g "@anthropic-ai/mcpb@${MCPB_VERSION}"
+
+      - name: Stamp version into manifest.json
+        run: |
+          jq --arg v "${{ steps.ver.outputs.version }}" '.version = $v' manifest.json > manifest.tmp
+          mv manifest.tmp manifest.json
+          echo "manifest.json now says:"
+          jq '{name, version, server}' manifest.json
+
+      - name: Validate manifest
+        run: mcpb validate manifest.json
+
+      - name: Pack extension
+        run: |
+          mkdir -p dist
+          mcpb pack . "dist/searcher-qgis-mcp-${{ steps.ver.outputs.version }}.mcpb"
+
+      - name: Check bundle contents
+        # Stops the build if tests, the QGIS plugin or a nested folder slipped into the bundle.
+        run: |
+          FILE="dist/searcher-qgis-mcp-${{ steps.ver.outputs.version }}.mcpb"
+          unzip -l "$FILE"
+          LIST=$(unzip -Z1 "$FILE")
+          for required in manifest.json pyproject.toml uv.lock; do
+            if ! grep -qx "$required" <<< "$LIST"; then
+              echo "::error::$required is missing from the top of the bundle"
+              exit 1
+            fi
+          done
+          if grep -Eq '^(tests/|qgis_mcp_plugin/|\.git/|\.github/)' <<< "$LIST"; then
+            echo "::error::Bundle contains files that should be excluded - check .mcpbignore"
+            exit 1
+          fi
+
+      - name: Zip matching QGIS plugin
+        run: |
+          zip -r "dist/qgis_mcp_plugin-${{ steps.ver.outputs.version }}.zip" qgis_mcp_plugin \
+            -x "*/__pycache__/*"
+
+      - name: Save files as build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: searcher-qgis-mcp-${{ steps.ver.outputs.version }}
+          path: dist/*
+
+      - name: Create GitHub release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --title "QGIS MCP ${{ steps.ver.outputs.version }}" \
+            --notes "Approved build. Upload the .mcpb in Claude: Organization settings > Connectors > Desktop > ⋯ > Upload new version. Deploy the matching qgis_mcp_plugin zip to QGIS users."
