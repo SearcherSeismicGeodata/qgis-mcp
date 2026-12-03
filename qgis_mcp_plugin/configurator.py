@@ -41,6 +41,9 @@ def write_json_atomic(path, data):
     disk, QGIS killed) would otherwise leave one truncated and unparseable, and
     the client would start with no servers at all.
     """
+    path_str = str(path)
+    if ".." in path_str:
+        raise Exception("Invalid file path")
     tmp = f"{path}.tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2)

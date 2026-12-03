@@ -690,6 +690,8 @@ class LayerHandlers:
         layer = self._layer(layer_id)
 
         if path is not None:
+            if ".." in path:
+                raise Exception("Invalid file path")
             # Bytes, so the parser honours the file's own encoding declaration.
             with open(path, "rb") as f:
                 text = f.read()
